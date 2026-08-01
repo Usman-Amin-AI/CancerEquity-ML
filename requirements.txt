@@ -1,0 +1,16 @@
+pandas>=2.0
+numpy>=2.0
+scikit-learn>=1.3
+pyyaml>=6.0
+aif360>=0.6.1
+flaml[automl]>=1.0
+shap>=0.42
+catboost>=1.1
+xgboost>=1.7
+lightgbm>=4.0
+fastapi>=0.110
+uvicorn>=0.23
+streamlit>=1.26
+requests>=2.31
+# DVC is optional for pipeline orchestration; install it if you want to run the dvc stages.
+dvc>=2.40

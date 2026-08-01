@@ -1,0 +1,198 @@
+stages:
+  ingest:
+    cmd: python src/pipeline.py ingest --train-source ${paths.train} --test-source ${paths.test} --template-source ${paths.template} --output-dir ${paths.raw_dir}
+    deps:
+      - src/pipeline.py
+      - src/data/ingest.py
+      - params.yaml
+    params:
+      - paths.train
+      - paths.test
+      - paths.template
+      - paths.raw_dir
+    outs:
+      - data/raw/train.csv
+      - data/raw/test.csv
+      - data/raw/solution_template.csv
+
+  preprocess:
+    cmd: python src/pipeline.py preprocess --input-dir ${paths.raw_dir} --output-dir ${paths.processed_dir}
+    deps:
+      - src/pipeline.py
+      - src/data/preprocess.py
+      - data/raw/train.csv
+      - data/raw/test.csv
+    params:
+      - paths.raw_dir
+      - paths.processed_dir
+    outs:
+      - data/processed/train.csv
+      - data/processed/test.csv
+
+  feature_engineer:
+    cmd: python src/pipeline.py feature_engineer --input-dir ${paths.processed_dir} --output-dir ${paths.features_dir}
+    deps:
+      - src/pipeline.py
+      - src/data/feature_engineer.py
+      - data/processed/train.csv
+      - data/processed/test.csv
+    params:
+      - paths.processed_dir
+      - paths.features_dir
+    outs:
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+      - data/features/test_features.csv
+      - data/features/train_protected.csv
+      - data/features/test_protected.csv
+      - data/features/feature_metadata.json
+      - data/features/ordinal_encoder.pkl
+      - data/features/train_icd.csv
+
+  train:
+    cmd: python src/pipeline.py train --input-dir ${paths.features_dir} --output-dir ${paths.models_dir} --seed ${train.seed} --test-size ${train.test_size}
+    deps:
+      - src/pipeline.py
+      - src/models/train.py
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+      - data/features/test_features.csv
+      - data/features/train_icd.csv
+      - params.yaml
+    params:
+      - paths.features_dir
+      - paths.models_dir
+      - train.seed
+      - train.test_size
+    outs:
+      - models/stacking_model.pkl
+      - models/test_preds_combined.csv
+      - models/holdout_metrics.json
+
+  fairness:
+    cmd: python src/pipeline.py fairness --input-dir ${paths.features_dir} --output-dir ${paths.models_dir} --seed ${train.seed} --test-size ${train.test_size} --race-privileged ${fairness.race_privileged} --poverty-threshold ${fairness.poverty_threshold}
+    deps:
+      - src/pipeline.py
+      - src/models/fair_train.py
+      - src/models/fairness.py
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+      - data/features/test_features.csv
+      - data/features/train_protected.csv
+      - params.yaml
+    params:
+      - paths.features_dir
+      - paths.models_dir
+      - train.seed
+      - train.test_size
+      - fairness.race_privileged
+      - fairness.poverty_threshold
+    outs:
+      - models/fair_stacking_model.pkl
+      - models/fair_test_preds_combined.csv
+      - models/fairness_metrics.json
+
+  automl:
+    cmd: python src/pipeline.py automl --input-dir ${paths.features_dir} --output-dir ${paths.models_dir} --seed ${automl.seed} --time-budget ${automl.time_budget} --metric ${automl.metric} --n-jobs ${automl.n_jobs} --test-size ${train.test_size}
+    deps:
+      - src/pipeline.py
+      - src/models/automl.py
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+      - data/features/test_features.csv
+      - params.yaml
+    params:
+      - paths.features_dir
+      - paths.models_dir
+      - train.test_size
+      - automl.seed
+      - automl.time_budget
+      - automl.metric
+      - automl.n_jobs
+    outs:
+      - models/automl_baseline_model.pkl
+      - models/automl_test_preds.csv
+      - models/automl_summary.json
+
+  explain:
+    cmd: python src/pipeline.py explain --model-path ${paths.models_dir}/automl_baseline_model.pkl --input-dir ${paths.features_dir} --output-dir ${paths.reports_dir} --top-n 10 --poverty-threshold ${automl.poverty_threshold}
+    deps:
+      - src/pipeline.py
+      - src/models/automl.py
+      - data/features/train_features.csv
+      - data/features/train_protected.csv
+      - params.yaml
+    params:
+      - paths.features_dir
+      - paths.models_dir
+      - paths.reports_dir
+      - automl.poverty_threshold
+    outs:
+      - reports/shap_summary.csv
+      - reports/shap_subgroup_top_features.json
+
+  geospatial:
+    cmd: python src/pipeline.py geospatial --features-dir ${paths.features_dir} --predictions-path ${paths.models_dir}/test_preds_combined.csv --output-dir ${paths.reports_dir}
+    deps:
+      - src/pipeline.py
+      - src/models/geospatial.py
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+      - data/features/test_features.csv
+      - models/test_preds_combined.csv
+    params:
+      - paths.features_dir
+      - paths.models_dir
+      - paths.reports_dir
+    outs:
+      - reports/zip3_disparities.csv
+      - reports/zip3_disparity_summary.json
+
+  causal:
+    cmd: python src/pipeline.py causal --features-dir ${paths.features_dir} --output-dir ${paths.reports_dir} --treatment poverty --outcome metastatic_diagnosis_period
+    deps:
+      - src/pipeline.py
+      - src/models/causal.py
+      - data/features/train_features.csv
+      - data/features/train_target.csv
+    params:
+      - paths.features_dir
+      - paths.reports_dir
+    outs:
+      - reports/causal_summary.json
+
+  conformal:
+    cmd: python src/pipeline.py conformal --predictions-path ${paths.models_dir}/test_preds_combined.csv --calibration-path ${paths.models_dir}/conformal_calibration.csv --template-path ${paths.raw_dir}/solution_template.csv --output-dir ${paths.reports_dir} --confidence ${conformal.confidence}
+    deps:
+      - src/pipeline.py
+      - src/models/conformal.py
+      - data/raw/solution_template.csv
+      - models/test_preds_combined.csv
+      - models/conformal_calibration.csv
+      - params.yaml
+    params:
+      - paths.raw_dir
+      - paths.models_dir
+      - paths.reports_dir
+      - conformal.confidence
+    outs:
+      - reports/conformal_intervals.csv
+      - reports/conformal_summary.json
+      - reports/submission_intervals.csv
+      - reports/conformal_interval_report.csv
+
+  evaluate:
+    cmd: python src/pipeline.py evaluate --template-path ${paths.raw_dir}/solution_template.csv --predictions-path ${paths.models_dir}/test_preds_combined.csv --output-dir ${paths.reports_dir}
+    deps:
+      - src/pipeline.py
+      - src/models/evaluate.py
+      - data/raw/solution_template.csv
+      - models/test_preds_combined.csv
+      - params.yaml
+    params:
+      - paths.raw_dir
+      - paths.models_dir
+      - paths.reports_dir
+    outs:
+      - reports/submission.csv
+      - reports/metrics.json

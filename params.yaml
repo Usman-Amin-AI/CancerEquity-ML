@@ -1,0 +1,36 @@
+paths:
+  train: /kaggle/input/widsdatathon2024-challenge2/train.csv
+  test: /kaggle/input/widsdatathon2024-challenge2/test.csv
+  template: /kaggle/input/widsdatathon2024-challenge2/solution_template.csv
+  raw_dir: data/raw
+  processed_dir: data/processed
+  features_dir: data/features
+  models_dir: models
+  reports_dir: reports
+
+train:
+  seed: 42
+  test_size: 0.2
+  n_splits: 10
+  catboost:
+    learning_rate: 0.02
+  xgboost:
+    learning_rate: 0.03
+    max_depth: 4
+  lightgbm:
+    learning_rate: 0.04
+  random_forest:
+    max_depth: 6
+
+fairness:
+  race_privileged: WHITE
+  poverty_threshold: null
+automl:
+  seed: 42
+  time_budget: 60
+  metric: rmse
+  n_jobs: 1
+  poverty_threshold: null
+
+conformal:
+  confidence: 0.9
